@@ -29,6 +29,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("Received SIGINT, terminating.");
                 kill_tx.send(()).expect("Failed to send kill signal");
                 println!("Kill signal sent to command.");
+                println!("Waiting for async task to complete.");
+                command_handle.await;
                 break;
             }
             line = rx.recv() => {
@@ -47,8 +49,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
-    println!("Waiting for async task to complete.");
-    command_handle.await;
+
     println!("Async task completed.");
 
     Ok(())
