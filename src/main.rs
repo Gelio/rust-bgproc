@@ -3,6 +3,8 @@ use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::signal::unix::SignalKind;
+use tokio_stream::StreamExt;
+use tokio_stream::wrappers::ReceiverStream;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -19,7 +21,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ]);
 
     let (kill_tx, kill_rx) = tokio::sync::oneshot::channel::<()>();
-    let (tx, mut rx) = tokio::sync::mpsc::channel(10);
+    let (tx, rx) = tokio::sync::mpsc::channel(10);
+    let rx_stream = ReceiverStream::new(rx);
+    let mut filtered_stream = rx_stream.filter(|line: &String| line.contains("Line 2"));
     let command_handle = run_command(command, kill_rx, tx);
     tokio::pin!(command_handle);
 
@@ -28,12 +32,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ = sigint.recv() => {
                 println!("Received SIGINT, terminating.");
                 kill_tx.send(()).expect("Failed to send kill signal");
+                // NOTE: now there is no way to close the rx channel from here, since it was moved
+                // to rx_stream
+                // rx.close();
                 println!("Kill signal sent to command.");
                 println!("Waiting for async task to complete.");
                 command_handle.await;
                 break;
             }
-            line = rx.recv() => {
+            line = filtered_stream.next() => {
                 match line {
                     Some(line) => {
                         println!("Received: {line}");
@@ -49,6 +56,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+
+    while let Some(_) = filtered_stream.next().await {} // Drain remaining lines
 
     println!("Async task completed.");
 
@@ -90,7 +99,6 @@ async fn run_command(
                         break;
                     }
                 }
-
             }
             _ = &mut kill_rx => {
                 println!("Kill signal received, terminating command.");
