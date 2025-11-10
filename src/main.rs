@@ -19,13 +19,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ]);
 
     let (kill_tx, kill_rx) = tokio::sync::oneshot::channel::<()>();
-    let (tx, rx) = tokio::sync::mpsc::channel(10);
-    let handle = tokio::spawn(async move {
-        let mut receiver = rx;
-        while let Some(line) = receiver.recv().await {
-            println!("Received: {}", line);
-        }
-    });
+    let (tx, mut rx) = tokio::sync::mpsc::channel(10);
     let command_handle = run_command(command, kill_rx, tx);
     tokio::pin!(command_handle);
 
@@ -37,6 +31,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("Kill signal sent to command.");
                 break;
             }
+            line = rx.recv() => {
+                match line {
+                    Some(line) => {
+                        println!("Received: {line}");
+                    }
+                    None => {
+                        println!("All output received.");
+                        break;
+                    }
+                }
+            }
             _ = &mut command_handle => {
                 println!("Command execution completed.");
             }
@@ -44,7 +49,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("Waiting for async task to complete.");
     command_handle.await;
-    handle.await?;
     println!("Async task completed.");
 
     Ok(())
